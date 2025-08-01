@@ -28,6 +28,47 @@ void spring_character_update(
     a = eydt*(a - j1*y*dt);
 }
 
+float halflife_to_lag(float halflife)
+{
+	return halflife / 0.69314718056f;
+}
+
+float lag_to_halflife(float lag)
+{
+	return lag * 0.69314718056f;
+}
+
+
+void velocity_spring_character_update(
+    vec2& x, 
+    vec2& v, 
+    vec2& vi, 
+    vec2& a, 
+    vec2 v_goal, 
+    float halflife, 
+    float max_accel,
+    float dt)
+{
+    vec2 v_diff = v_goal - vi;
+    float v_diff_length = v_diff.length();
+    vec2 v_diff_dir = v_diff_length > 0.0001f ? v_diff / v_diff_length : vec2(0.0f);
+
+    float t_goal_future = halflife_to_lag(halflife);
+	vec2 v_goal_future = v_diff_length > t_goal_future * max_accel ? vi + (v_diff_dir * max_accel) * t_goal_future : v_goal;
+
+    float y = halflife_to_damping(halflife) / 2.0f;	
+    vec2 j0 = v - v_goal_future;
+    vec2 j1 = a + j0*y;
+    float eydt = fast_negexp(y*dt);
+
+    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
+        (j1/(y*y)) + j0/y + v_goal_future * dt + x;
+    v = eydt*(j0 + j1*dt) + v_goal_future;
+    a = eydt*(a - j1*y*dt);
+    vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
+}
+
+
 void spring_character_update(
     vec2& x, 
     vec2& v, 
@@ -101,6 +142,7 @@ enum
 };
 
 float v_length_prev[HISTORY_MAX];
+float vi_length_prev[HISTORY_MAX];
 float t_prev[HISTORY_MAX];
 
  int GuiValueBoxFloat(Rectangle bounds, const char *text, float *value, bool editMode)
@@ -135,6 +177,7 @@ int main(void)
     
     vec2 traj(screenWidth / 2.0f, screenHeight / 2.0f);
     vec2 trajv(0.0f, 0.0f);
+    vec2 trajvi(0.0f, 0.0f);
     vec2 traja(0.0f, 0.0f);
     vec2 traj_v_goal(0.0f, 0.0f);
     
@@ -146,6 +189,7 @@ int main(void)
     for (int i = 0; i < HISTORY_MAX; i++)
     {
         v_length_prev[i] = 0.0f;
+        vi_length_prev[i] = 0.0f;
         t_prev[i] = 0.0f;
     }
     
@@ -161,6 +205,7 @@ int main(void)
         for (int i = HISTORY_MAX -1; i > 0; i--)
         {
             v_length_prev[i] = v_length_prev[i - 1];
+            vi_length_prev[i] = vi_length_prev[i - 1];
             t_prev[i] = t_prev[i - 1];
         }
         
@@ -194,12 +239,14 @@ int main(void)
 
         t += dt;
         
-        spring_character_update(traj, trajv, traja, traj_v_goal, halflife, max_accel, dt);
+        //spring_character_update(traj, trajv, traja, traj_v_goal, halflife, max_accel, dt);
+        velocity_spring_character_update(traj, trajv, trajvi, traja, traj_v_goal, halflife, max_accel, dt);
         
         
         traj_prev[0] = traj;
         t_prev[0] = t;
         v_length_prev[0] = trajv.length();
+        vi_length_prev[0] = trajvi.length();
 
         BeginDrawing();
         
@@ -222,6 +269,12 @@ int main(void)
             
                 DrawLineV(x_start, x_stop, DARKGREEN);                
                 DrawCircleV(x_start, 2, DARKGREEN);
+
+                x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * vi_length_prev[i]};
+                x_stop  = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * vi_length_prev[i +1]};
+            
+                DrawLineV(x_start, x_stop, MAROON);                
+                DrawCircleV(x_start, 2, MAROON);
             }
             
             DrawCircleV((Vector2){traj.x, traj.y}, 4, DARKBLUE);                
