@@ -38,6 +38,21 @@ float lag_to_halflife(float lag)
 	return lag * 0.69314718056f;
 }
 
+void simple_spring_damper_exact(
+    vec2& x, 
+    vec2& v, 
+    const vec2& x_goal, 
+    float halflife, 
+    float dt)
+{
+    float y = halflife_to_damping(halflife) / 2.0f;	
+    vec2 j0 = x - x_goal;
+    vec2 j1 = v + j0*y;
+    float eydt = fast_negexp(y*dt);
+
+    x = eydt*(j0 + j1*dt) + x_goal;
+    v = eydt*(v - j1*y*dt);
+}
 
 void velocity_spring_character_update(
     vec2& x, 
@@ -67,7 +82,6 @@ void velocity_spring_character_update(
     a = eydt*(a - j1*y*dt);
     vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
 }
-
 
 void spring_character_update(
     vec2& x, 
