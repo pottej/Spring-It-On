@@ -3,31 +3,6 @@
 
 //--------------------------------------
 
-void spring_character_update(
-    float& x, 
-    float& v, 
-    float& a, 
-    float v_goal, 
-    float halflife, 
-    float max_accel,
-    float dt)
-{
-    if( fabsf(v_goal - v) > max_accel * dt)
-    {
-        v_goal = v +  (dt * max_accel * ((v_goal - v) > 0.0f ? 1.0f : -1.0f));
-    }
-
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    float j0 = v - v_goal;
-    float j1 = a + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
-        (j1/(y*y)) + j0/y + v_goal * dt + x;
-    v = eydt*(j0 + j1*dt) + v_goal;
-    a = eydt*(a - j1*y*dt);
-}
-
 float halflife_to_lag(float halflife)
 {
 	return halflife / 0.69314718056f;
@@ -52,6 +27,16 @@ void simple_spring_damper_exact(
 
     x = eydt*(j0 + j1*dt) + x_goal;
     v = eydt*(v - j1*y*dt);
+}
+
+void clamp_to_max_length(vec2& vector, float max)
+{
+    float length_squared = vector.length_squared();
+    if(length_squared > max * max)
+    {
+        vector /= sqrtf(length_squared);
+        vector *= max;
+    }
 }
 
 void velocity_spring_character_update(
@@ -83,61 +68,6 @@ void velocity_spring_character_update(
     vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
 }
 
-void spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& a, 
-    vec2 v_goal, 
-    float halflife, 
-    float max_accel,
-    float dt)
-{
-    vec2 v_diff = v_goal - v;
-    float v_diff_length = v_diff.length();
-    vec2 v_diff_dir = v_diff_length > 0.0001f ? v_diff / v_diff_length : vec2(0.0f);
-
-    if( v_diff.length() > max_accel * dt)
-    {
-        v_goal = v +  (dt * max_accel * v_diff_dir);
-    }
-
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    vec2 j0 = v - v_goal;
-    vec2 j1 = a + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
-        (j1/(y*y)) + j0/y + v_goal * dt + x;
-    v = eydt*(j0 + j1*dt) + v_goal;
-    a = eydt*(a - j1*y*dt);
-}
-
-void spring_character_predict(
-    float px[], 
-    float pv[], 
-    float pa[], 
-    int count,
-    float x, 
-    float v, 
-    float a, 
-    float v_goal, 
-    float halflife,
-    float max_accel,
-    float dt)
-{
-    for (int i = 0; i < count; i++)
-    {
-        px[i] = x; 
-        pv[i] = v; 
-        pa[i] = a;
-    }
-
-    for (int i = 0; i < count; i++)
-    {
-        spring_character_update(px[i], pv[i], pa[i], v_goal, halflife, max_accel, i * dt);
-    }
-}
-
 //--------------------------------------
 
 enum
@@ -157,7 +87,9 @@ enum
 
 float v_length_prev[HISTORY_MAX];
 float vi_length_prev[HISTORY_MAX];
+float v_goal_prev[HISTORY_MAX];
 float t_prev[HISTORY_MAX];
+bool is_accel_prev[HISTORY_MAX];
 
  int GuiValueBoxFloat(Rectangle bounds, const char *text, float *value, bool editMode)
  {
@@ -170,20 +102,27 @@ int main(void)
 {
     // Init Window
     
-    const int screenWidth = 640;
-    const int screenHeight = 360;
+    const int screenWidth = 640 * 2;
+    const int screenHeight = 360 * 2;
 
     InitWindow(screenWidth, screenHeight, "raylib [springs] example - controller");
 
     // Init Variables
 
     float halflife = 0.1f;
-    float max_accel = 3000.0f;
+    float max_accel = 700.0f;
+    float max_decel = 2400.0f;
     float dt = 1.0 / 60.0f;
-    float timescale = 240.0f;
+    float timescale = screenWidth / (HISTORY_MAX * dt);
     float velscale = 1.0f;
-    float goalOffset = 600;
+    float goalOffset = screenWidth;
+    float walk_speed_mult = 0.5f;
+    float max_speed = 250.0f;
     float t = 0.0;
+    bool show_speed = true;
+    bool show_intermediate_speed = false;
+    bool show_goal_speed = false;
+    bool is_walking = false;
     
     SetTargetFPS(1.0f / dt);
 
@@ -193,6 +132,7 @@ int main(void)
     vec2 trajv(0.0f, 0.0f);
     vec2 trajvi(0.0f, 0.0f);
     vec2 traja(0.0f, 0.0f);
+    vec2 trajai(0.0f, 0.0f);
     vec2 traj_v_goal(0.0f, 0.0f);
     
     for (int i = 0; i < TRAJ_MAX; i++)
@@ -205,6 +145,8 @@ int main(void)
         v_length_prev[i] = 0.0f;
         vi_length_prev[i] = 0.0f;
         t_prev[i] = 0.0f;
+        is_accel_prev[i] = false;
+        v_goal_prev[i] = 0.0f;
     }
     
     while (!WindowShouldClose())
@@ -221,15 +163,27 @@ int main(void)
             v_length_prev[i] = v_length_prev[i - 1];
             vi_length_prev[i] = vi_length_prev[i - 1];
             t_prev[i] = t_prev[i - 1];
+            is_accel_prev[i] = is_accel_prev[i-1];
+            v_goal_prev[i] = v_goal_prev[i-1];
         }
         
         // Controller
-        
-        GuiSliderBar((Rectangle){ 100, 20, 240, 20 }, "halflife", TextFormat("%5.3f", halflife), &halflife, 0.0f, 1.0f);
-        GuiSliderBar((Rectangle){ 100, 40, 240, 20 }, "max accel", TextFormat("%5.3f", max_accel), &max_accel, 0.0f, 5000.0f);
-        GuiValueBoxFloat((Rectangle){ 100, 60, 120, 20 }, "speed", &v_length_prev[0], false);
+        float guiElementHeight = 20.0f;
+        float guiY = 20.0f;
+        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "halflife", TextFormat("%5.3f", halflife), &halflife, 0.0f, 0.5f); guiY += guiElementHeight;
+        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max accel", TextFormat("%5.3f", max_accel), &max_accel, 0.0f, 5000.0f); guiY += guiElementHeight;
+        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max decel", TextFormat("%5.3f", max_decel), &max_decel, 0.0f, 5000.0f); guiY += guiElementHeight;
+        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max speed", TextFormat("%5.3f", max_speed), &max_speed, 0.0f, 500.0f); guiY += guiElementHeight;
+        float speed = trajv.length();
+        GuiProgressBar((Rectangle){ 100, guiY, 240, 20 }, "current speed", TextFormat("%5.3f", speed), &speed, 0.0f, max_speed); guiY += guiElementHeight;
+        GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "show speed", &show_speed); guiY += guiElementHeight;
+        GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "show intermediate speed", &show_intermediate_speed); guiY += guiElementHeight;
+        GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "show goal speed", &show_goal_speed); guiY += guiElementHeight;
+        GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "is walking", &is_walking); guiY += guiElementHeight;
 
         // Update Spring
+
+        is_walking = IsKeyDown(KEY_LEFT_SHIFT) || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         
         float gamepadx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
         float gamepady = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
@@ -248,19 +202,26 @@ int main(void)
             gamepadx = 0.0f;
             gamepady = 0.0f;
         }
-        
-        traj_v_goal = 250.0f * vec2(gamepadx, gamepady);
+       
+        traj_v_goal = max_speed * vec2(gamepadx, gamepady);
+        if(is_walking)
+        {
+            traj_v_goal *= walk_speed_mult;
+        }
+
+        bool is_accel = ( (traj_v_goal - trajv) | trajv) >= 0.0001f;
 
         t += dt;
-        
-        //spring_character_update(traj, trajv, traja, traj_v_goal, halflife, max_accel, dt);
-        velocity_spring_character_update(traj, trajv, trajvi, traja, traj_v_goal, halflife, max_accel, dt);
-        
+
+        float accel = is_accel ? max_accel : max_decel;
+        velocity_spring_character_update(traj, trajv, trajvi, traja, traj_v_goal, halflife, accel, dt);
         
         traj_prev[0] = traj;
         t_prev[0] = t;
         v_length_prev[0] = trajv.length();
         vi_length_prev[0] = trajvi.length();
+        is_accel_prev[0] = is_accel;
+        v_goal_prev[0] = traj_v_goal.length();
 
         BeginDrawing();
         
@@ -278,17 +239,31 @@ int main(void)
 
             for (int i = 0; i < HISTORY_MAX - 1; i++)
             {
-                Vector2 x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * v_length_prev[i]};
-                Vector2 x_stop  = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * v_length_prev[i +1]};
-            
-                DrawLineV(x_start, x_stop, DARKGREEN);                
-                DrawCircleV(x_start, 2, DARKGREEN);
+                if(show_speed)
+                {
+                    Vector2 x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * v_length_prev[i]};
+                    Vector2 x_stop  = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * v_length_prev[i +1]};
+                    DrawLineV(x_start, x_stop, is_accel_prev[i] ? DARKGREEN : MAROON);
+                    DrawCircleV(x_start, 2, is_accel_prev[i] ? DARKGREEN : MAROON);
+                }
+                
+                if(show_intermediate_speed)
+                {
+                    Vector2 x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * vi_length_prev[i]};
+                    Vector2 x_stop = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * vi_length_prev[i + 1]};
 
-                x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * vi_length_prev[i]};
-                x_stop  = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * vi_length_prev[i +1]};
-            
-                DrawLineV(x_start, x_stop, MAROON);                
-                DrawCircleV(x_start, 2, MAROON);
+                    DrawLineV(x_start, x_stop, is_accel_prev[i] ? DARKBLUE : DARKPURPLE);
+                    DrawCircleV(x_start, 2, is_accel_prev[i] ? DARKBLUE : DARKPURPLE);
+                }
+
+                if(show_goal_speed)
+                {
+                    Vector2 x_start = {goalOffset - (t - t_prev[i + 0]) * timescale, screenHeight - velscale * v_goal_prev[i]};
+                    Vector2 x_stop = {goalOffset - (t - t_prev[i + 1]) * timescale, screenHeight - velscale * v_goal_prev[i + 1]};
+
+                    DrawLineV(x_start, x_stop, GRAY);
+                    DrawCircleV(x_start, 2, GRAY);
+                }
             }
             
             DrawCircleV((Vector2){traj.x, traj.y}, 4, DARKBLUE);                
