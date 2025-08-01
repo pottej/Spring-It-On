@@ -1,0 +1,120 @@
+#pragma once
+
+#include "raylib.h"
+
+struct vec2
+{
+    float x;
+    float y;
+    vec2() : x(0), y(0) {}
+    vec2(float f) : x(f), y(f) {}
+    vec2(float x, float y) : x(x), y(y) {}
+
+    // auto conversion to raylib
+    operator Vector2() const
+    {
+        Vector2 tmp;
+        tmp.x = x;
+        tmp.x = y;
+        return tmp;
+    }
+
+    vec2(const Vector2& other)
+    {
+        x = other.x;
+        y = other.x;
+    }
+
+    float length() const { return sqrtf( (x*x) + (y*y)); }
+    vec2 operator +=(const vec2& other)
+    {
+        x += other.x;
+        y += other.y;
+        return *this;
+    }
+
+    friend vec2 operator +(vec2 a, const vec2& b)
+    {
+        return vec2(a.x + b.x, a.y + b.y);
+    }
+
+    vec2& operator -=(const vec2& other)
+    {
+        x -= other.x;
+        y -= other.y;
+        return *this;
+    }
+
+    friend vec2 operator -(vec2 a, const vec2& b) 
+    {
+        return vec2(a.x - b.x, a.y - b.y);
+    }
+
+    friend vec2 operator -(vec2 a) 
+    {
+        return vec2(-a.x, -a.y);
+    }
+
+    vec2& operator *=(const vec2& other)
+    {
+        x *= other.x;
+        y *= other.y;
+        return *this;
+    }
+
+    friend vec2 operator *(vec2 a, const vec2& b) 
+    {
+        return vec2(a.x * b.x, a.y * b.y);
+    }
+
+    vec2& operator /=(const vec2& other)
+    {
+        x /= other.x;
+        y /= other.y;
+        return *this;
+    }
+
+    friend vec2 operator /(vec2 a, const vec2& b) 
+    {
+        return vec2(a.x / b.x, a.y / b.y);
+    }
+
+    // Scalar ops
+    vec2& operator *=(const float& scaler)
+    {
+        x *= scaler;
+        y *= scaler;
+        return *this;
+    }
+
+    friend vec2 operator *(vec2 a, const float& scaler)
+    {
+        return vec2(a.x * scaler, a.y * scaler);
+    }
+
+    vec2& operator +=(const float& scaler)
+    {
+        x += scaler;
+        y += scaler;
+        return *this;
+    }
+
+    friend vec2 operator +(vec2 a, const float& scaler)
+    {
+        return vec2(a.x + scaler, a.y + scaler);
+    }
+
+    vec2& operator -=(const float& scaler)
+    {
+        x -= scaler;
+        y -= scaler;
+        return *this;
+    }
+
+    friend vec2 operator -(vec2 a, const float& scaler)
+    {
+        return vec2(a.x - scaler, a.y - scaler);
+    }
+
+
+};
