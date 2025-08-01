@@ -2,6 +2,8 @@
 
 #include "raylib.h"
 
+#define FLT_EPSILON (0.0001f)
+
 struct vec2
 {
     float x;
@@ -25,10 +27,35 @@ struct vec2
         y = other.x;
     }
 
-    float length() const { return sqrtf( (x*x) + (y*y)); }
+    float length() const { return sqrtf( length_squared() ); }
+    float length_squared() const { return  (x*x) + (y*y); }
+
+    static vec2 get_normalized(const vec2& other)
+    {
+        vec2 normal = other;
+        float length_squared = other.length_squared();
+        if(length_squared < FLT_EPSILON)
+        {
+            return vec2(1,0);
+        }
+
+        normal /= sqrtf(length_squared);
+        return normal;
+    }
+
+    void normalize()
+    {
+        *this = get_normalized(*this);
+    }
+
+    vec2 get_normalized() const
+    {
+        return get_normalized(*this);
+    }
+
     static float dot(const vec2& lhs, const vec2& rhs)
     {
-        return (lhs.x * rhs.x) + (lhs.y + rhs.y);
+        return (lhs.x * rhs.x) + (lhs.y * rhs.y);
     }
 
     float dot(const vec2& other)
@@ -36,11 +63,20 @@ struct vec2
         return dot(*this, other);
     }
 
+    static vec2 get_perpendicular(const vec2& a)
+    {
+        return vec2(a.y, -a.x);
+    }
+
+    vec2 get_perpendicular() const
+    {
+        return get_perpendicular(*this);
+    }
+
     friend float operator|(vec2 a, const vec2& b)
     {
         return dot(a, b);
     }
-
 
     vec2 operator +=(const vec2& other)
     {
