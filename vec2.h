@@ -26,6 +26,22 @@ struct vec2
     }
 
     float length() const { return sqrtf( (x*x) + (y*y)); }
+    static float dot(const vec2& lhs, const vec2& rhs)
+    {
+        return (lhs.x * rhs.x) + (lhs.y + rhs.y);
+    }
+
+    float dot(const vec2& other)
+    {
+        return dot(*this, other);
+    }
+
+    friend float operator|(vec2 a, const vec2& b)
+    {
+        return dot(a, b);
+    }
+
+
     vec2 operator +=(const vec2& other)
     {
         x += other.x;
