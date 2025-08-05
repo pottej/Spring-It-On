@@ -1,6 +1,7 @@
 #pragma once
 
 #include "raylib.h"
+#include "common.h"
 
 #define FLT_EPSILON (0.0001f)
 
@@ -36,7 +37,7 @@ struct vec2
         float length_squared = other.length_squared();
         if(length_squared < FLT_EPSILON)
         {
-            return vec2(1,0);
+            return vec2(0,0);
         }
 
         normal /= sqrtf(length_squared);
@@ -56,6 +57,19 @@ struct vec2
     static float dot(const vec2& lhs, const vec2& rhs)
     {
         return (lhs.x * rhs.x) + (lhs.y * rhs.y);
+    }
+
+    static vec2 clamp(vec2 v, vec2 min, vec2 max)
+    {
+        v.x = ::clamp(v.x, min.x, max.x);
+        v.y = ::clamp(v.y, min.y, max.y);
+
+        return v;
+    }
+
+    void clamp(vec2 min, vec2 max)
+    {
+        *this = clamp(*this, min, max);
     }
 
     float dot(const vec2& other)

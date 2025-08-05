@@ -1,5 +1,6 @@
 #include "common.h"
 #include "vec2.h"
+#include "controllerhelpers.h"
 
 //--------------------------------------
 
@@ -68,6 +69,65 @@ void velocity_spring_character_update(
     vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
 }
 
+void cmc_velocity_spring_character_update(
+    vec2& x, 
+    vec2& v, 
+    vec2& vi, 
+    vec2& a, 
+    vec2 v_goal, 
+    float halflife, 
+    float max_accel,
+    float dt)
+{
+    // First rotate towards target
+    float v_goal_squared_length = v_goal.length_squared();
+    if(v_goal_squared_length > FLT_EPSILON)
+    {
+        float vi_length = vi.length();
+        vi = v_goal / sqrtf(v_goal_squared_length);
+        vi *= vi_length;
+    }
+
+    #if 1
+    velocity_spring_character_update(x,v,vi,a,v_goal,halflife, max_accel, dt);
+    #else
+    vec2 tmpx = x;
+    velocity_spring_character_update(tmpx,v,vi,a,v_goal,halflife, max_accel, dt);
+
+    // Now ALSO interp towards desired speed
+    float desired_speed = v_goal.length();
+    float current_speed = (tmpx - x).length() / dt;
+    float new_speed = damper_exact(current_speed, desired_speed, halflife, dt);
+    float speed_diff = new_speed - current_speed;
+    if( fabs(speed_diff) > max_accel * dt)
+    {
+        new_speed = current_speed + (speed_diff > 0.0f ? 1.0f : -1.0f) * max_accel * dt;
+    }
+    v = new_speed * v.get_normalized();
+    x += v * dt;
+    #endif
+}
+
+void spring_character_update(
+    vec2& x, 
+    vec2& v, 
+    vec2& a, 
+    vec2 v_goal, 
+    float halflife, 
+    float dt)
+{
+    float y = halflife_to_damping(halflife) / 2.0f;	
+    vec2 j0 = v - v_goal;
+    vec2 j1 = a + j0*y;
+    float eydt = fast_negexp(y*dt);
+
+    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
+        (j1/(y*y)) + j0/y + v_goal * dt + x;
+    v = eydt*(j0 + j1*dt) + v_goal;
+    a = eydt*(a - j1*y*dt);
+}
+
+
 //--------------------------------------
 
 enum
@@ -105,7 +165,7 @@ int main(void)
     const int screenWidth = 640 * 2;
     const int screenHeight = 360 * 2;
 
-    InitWindow(screenWidth, screenHeight, "raylib [springs] example - controller");
+    InitWindow(screenWidth, screenHeight, "raylib [springs] example - velocity controller");
 
     // Init Variables
 
@@ -174,7 +234,7 @@ int main(void)
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max accel", TextFormat("%5.3f", max_accel), &max_accel, 0.0f, 5000.0f); guiY += guiElementHeight;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max decel", TextFormat("%5.3f", max_decel), &max_decel, 0.0f, 5000.0f); guiY += guiElementHeight;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max speed", TextFormat("%5.3f", max_speed), &max_speed, 0.0f, 500.0f); guiY += guiElementHeight;
-        float speed = trajv.length();
+        float speed = (traj_prev[1] - traj_prev[2]).length() / dt;
         GuiProgressBar((Rectangle){ 100, guiY, 240, 20 }, "current speed", TextFormat("%5.3f", speed), &speed, 0.0f, max_speed); guiY += guiElementHeight;
         GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "show speed", &show_speed); guiY += guiElementHeight;
         GuiCheckBox((Rectangle){ 100, guiY, 20, 20 }, "show intermediate speed", &show_intermediate_speed); guiY += guiElementHeight;
@@ -185,36 +245,24 @@ int main(void)
 
         is_walking = IsKeyDown(KEY_LEFT_SHIFT) || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_TRIGGER_1);
         
-        float gamepadx = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
-        float gamepady = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
-        float gamepadmag = sqrtf(gamepadx*gamepadx + gamepady*gamepady);
-        
-        if (gamepadmag > 0.2f)
-        {
-            float gamepaddirx = gamepadx / gamepadmag;
-            float gamepaddiry = gamepady / gamepadmag;
-            float gamepadclippedmag = gamepadmag > 1.0f ? 1.0f : gamepadmag*gamepadmag;
-            gamepadx = gamepaddirx * gamepadclippedmag;
-            gamepady = gamepaddiry * gamepadclippedmag;
-        }
-        else
-        {
-            gamepadx = 0.0f;
-            gamepady = 0.0f;
-        }
+        vec2 input;
+        get_controller_inputs(input);
        
-        traj_v_goal = max_speed * vec2(gamepadx, gamepady);
+        traj_v_goal = max_speed * input;
         if(is_walking)
         {
             traj_v_goal *= walk_speed_mult;
         }
 
-        bool is_accel = ( (traj_v_goal - trajv) | trajv) >= 0.0001f;
+        //bool is_accel = ( (traj_v_goal - trajv) | trajv) >= 0.0001f;
+        bool is_accel = (1.1f * traj_v_goal.length_squared()) > trajv.length_squared();
+        //bool is_accel = true;
 
         t += dt;
 
         float accel = is_accel ? max_accel : max_decel;
         velocity_spring_character_update(traj, trajv, trajvi, traja, traj_v_goal, halflife, accel, dt);
+        traj.clamp(vec2(0), vec2(screenWidth, screenHeight));
         
         traj_prev[0] = traj;
         t_prev[0] = t;
@@ -268,8 +316,8 @@ int main(void)
             
             DrawCircleV((Vector2){traj.x, traj.y}, 4, DARKBLUE);                
             
-            Vector2 gamepadPosition = {60, 300};
-            Vector2 gamepadStickPosition = {gamepadPosition.x + gamepadx * 25, gamepadPosition.y + gamepady * 25};
+            Vector2 gamepadPosition = {traj.x, traj.y};
+            Vector2 gamepadStickPosition = {gamepadPosition.x + input.x * 25, gamepadPosition.y + input.y * 25};
             DrawCircleLines(gamepadPosition.x, gamepadPosition.y, 25, DARKPURPLE);
             DrawCircleV(gamepadPosition, 3, DARKPURPLE);                
             DrawCircleV(gamepadStickPosition, 3, DARKPURPLE);                

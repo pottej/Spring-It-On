@@ -1,3 +1,5 @@
+#pragma once
+
 extern "C"
 {
 #include "raylib.h"
@@ -408,6 +410,8 @@ void decay_spring_damper_exact(
     x = eydt*(x + j1*dt);
     v = eydt*(v - j1*y*dt);
 }
+
+
 
 //--------------------------------------
 
