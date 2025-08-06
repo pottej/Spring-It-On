@@ -59,72 +59,6 @@ void velocity_spring_character_update(
     vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
 }
 
-void cmc_velocity_spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& vi, 
-    vec2& a, 
-    vec2 v_goal, 
-    float speed_smoothing, 
-    float friction,
-    float max_accel,
-    float dt)
-{
-
-
-    #if 0
-    // First rotate towards target
-    float v_goal_squared_length = v_goal.length_squared();
-    if(v_goal_squared_length > FLT_EPSILON)
-    {
-        float vi_length = vi.length();
-        vi = v_goal / sqrtf(v_goal_squared_length);
-        vi *= vi_length;
-    }
-    velocity_spring_character_update(x,v,vi,a,v_goal,halflife, max_accel, dt);
-    #else
-
-    // 2 stages:
-    // 1) smooth towards desired move dir (using simple spring)
-    // 2) smooth towards desired speed (using velocity spring)
-    
-    float v_goal_squared_length = v_goal.length_squared();
-    vec2 v_goal_turn = v_goal.get_normalized() * v.length();
-    spring_character_update(x,v,a, v_goal_turn, friction, dt);
-
-    velocity_spring_character_update(x,v,vi,a,v_goal, speed_smoothing, max_accel, dt);
-
-    /*
-    // Now ALSO interp towards desired speed
-    float desired_speed = v_goal.length();
-    float current_speed = v.length();
-    //velocity_spring_damper_exact(current_speed, speed_accel, speed_i, speed_smoothing, dt,)
-
-    // todo: use float velocity damper
-    float new_speed = damper_exact(current_speed, desired_speed, speed_smoothing, dt);
-
-    // Clamp to max accel
-    float speed_diff = new_speed - current_speed;
-    if( fabs(speed_diff) > max_accel * dt)
-    {
-        new_speed = current_speed + (speed_diff > 0.0f ? 1.0f : -1.0f) * max_accel * dt;
-    }
-    if(v.length() > 0.0f)
-    {
-        v = new_speed * v.get_normalized();
-    }
-    else
-    {
-        v = new_speed * v_goal.get_normalized();
-    }
-    
-    x += v * dt;
-    */
-    #endif
-}
-
-
-
 //--------------------------------------
 
 enum
@@ -167,7 +101,7 @@ int main(void)
     // Init Variables
 
     float halflife = 0.1f;
-    float friction = 1.0f;
+    float friction = 10.0f;
     float max_accel = 700.0f;
     float max_decel = 2400.0f;
     float dt = 1.0 / 60.0f;
@@ -185,14 +119,13 @@ int main(void)
     SetTargetFPS(1.0f / dt);
 
     // Trajectory
-    vec2 traj(screenWidth / 2.0f, screenHeight / 2.0f);    
+    vec2 position(screenWidth / 2.0f, screenHeight / 2.0f);    
+    vec2 velocity(0.0f, 0.0f);
 
-    // Turning spring
-    vec2 turning_spring_v(0.0f, 0.0f);
+    // Turning / friction spring
     vec2 turning_spring_a(0.0f, 0.0f);
 
     // speed spring vars
-    vec2 speed_spring_v (0.0f, 0.0f);
     vec2 speed_spring_vi (0.0f, 0.0f);
     vec2 speed_spring_a (0.0f, 0.0f);
 
@@ -236,7 +169,7 @@ int main(void)
         float guiElementHeight = 20.0f;
         float guiY = 20.0f;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "halflife", TextFormat("%5.3f", halflife), &halflife, 0.0f, 0.5f); guiY += guiElementHeight;
-        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "friction", TextFormat("%5.3f", friction), &friction, 0.0f, 5.0f); guiY += guiElementHeight;
+        GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "friction", TextFormat("%5.3f", friction), &friction, 0.0f, 25.0f); guiY += guiElementHeight;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max accel", TextFormat("%5.3f", max_accel), &max_accel, 0.0f, 5000.0f); guiY += guiElementHeight;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max decel", TextFormat("%5.3f", max_decel), &max_decel, 0.0f, 5000.0f); guiY += guiElementHeight;
         GuiSliderBar((Rectangle){ 100, guiY, 240, 20 }, "max speed", TextFormat("%5.3f", max_speed), &max_speed, 0.0f, 500.0f); guiY += guiElementHeight;
@@ -260,18 +193,11 @@ int main(void)
             traj_v_goal *= walk_speed_mult;
         }
 
-        //bool is_accel = ( (traj_v_goal - trajv) | trajv) >= 0.0001f;
-        bool is_accel = (1.1f * traj_v_goal.length_squared()) > speed_spring_v.length_squared();
-        //bool is_accel = true;
+        bool is_accel = (1.1f * traj_v_goal.length_squared()) > velocity.length_squared();
 
         t += dt;
 
         float accel = is_accel ? max_accel : max_decel;
-
-
-        //cmc_velocity_spring_character_update(traj, trajv, trajvi, traja, traj_v_goal, halflife, friction, accel, dt);
-
-
 
         // Now speed spring (velocity)
         float v_goal_squared_length = traj_v_goal.length_squared();
@@ -286,38 +212,37 @@ int main(void)
         }
 
         vec2 tmp_traj(0);
-        vec2 prev_vel = speed_spring_v;
-        velocity_spring_character_update(tmp_traj, speed_spring_v, speed_spring_vi, speed_spring_a, traj_v_goal, halflife, accel, dt);
+        vec2 prev_vel = velocity;
+        velocity_spring_character_update(tmp_traj, velocity, speed_spring_vi, speed_spring_a, traj_v_goal, halflife, accel, dt);
 
         // Clamp
-        vec2 actual_accel = (speed_spring_v - prev_vel) / dt;
+        vec2 actual_accel = (velocity - prev_vel) / dt;
         clamp_to_max_length(actual_accel, accel);
-        speed_spring_v = prev_vel + actual_accel * dt;
-        speed_spring_a = actual_accel;
-        clamp_to_max_length(speed_spring_v, max_speed);
+        velocity = prev_vel + actual_accel * dt;
+        clamp_to_max_length(velocity, max_speed);
 
         // angular spring
         if(v_goal_squared_length > FLT_EPSILON)
         {
             goal_dir = traj_v_goal.get_normalized();
         }
-        else if(turning_spring_v.length_squared() > FLT_EPSILON)
+        else if(velocity.length_squared() > FLT_EPSILON)
         {
-            goal_dir = turning_spring_v.get_normalized();
+            goal_dir = velocity.get_normalized();
         }
         
-        spring_character_update(tmp_traj, speed_spring_v, speed_spring_a, goal_dir * speed_spring_v.length(), friction, dt);
-        clamp_to_max_length(speed_spring_v, max_speed);
+        spring_character_update(tmp_traj, velocity, turning_spring_a, goal_dir * velocity.length(), damping_to_halflife(friction), dt);
+        clamp_to_max_length(velocity, max_speed);
 
         // euler integrate :(
-        traj += speed_spring_v * dt;
+        position += velocity * dt;
 
         // clamp to screen
-        traj.clamp(vec2(0,0), vec2(screenWidth, screenHeight));
+        position.clamp(vec2(0,0), vec2(screenWidth, screenHeight));
         
-        traj_prev[0] = traj;
+        traj_prev[0] = position;
         t_prev[0] = t;
-        v_length_prev[0] = speed_spring_v.length();
+        v_length_prev[0] = velocity.length();
         vi_length_prev[0] = speed_spring_vi.length();
         is_accel_prev[0] = is_accel;
         v_goal_prev[0] = traj_v_goal.length();
@@ -365,9 +290,9 @@ int main(void)
                 }
             }
             
-            DrawCircleV((Vector2){traj.x, traj.y}, 4, DARKBLUE);                
+            DrawCircleV((Vector2){position.x, position.y}, 4, DARKBLUE);                
             
-            Vector2 gamepadPosition = {traj.x, traj.y};
+            Vector2 gamepadPosition = {position.x, position.y};
             Vector2 gamepadStickPosition = {gamepadPosition.x + input.x * 25, gamepadPosition.y + input.y * 25};
             DrawCircleLines(gamepadPosition.x, gamepadPosition.y, 25, DARKPURPLE);
             DrawCircleV(gamepadPosition, 3, DARKPURPLE);                
