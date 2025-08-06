@@ -152,6 +152,8 @@ void spring_damper_exact(
 }
 */
 
+
+
 void spring_damper_exact_stiffness_damping(
     float& x, 
     float& v, 
@@ -426,3 +428,24 @@ float lag_to_halflife(float lag)
 }
 
 //--------------------------------------
+
+void velocity_spring_damper_exact(
+    float& x,
+    float& v,
+    float& xi,
+    float x_goal,
+    float v_goal,
+    float halflife,
+    float dt,
+    float eps = 1e-5f)
+{
+    float x_diff = ((x_goal - xi) > 0.0f ? 1.0f : -1.0f) * v_goal;
+    
+    float t_goal_future = halflife_to_lag(halflife);
+    float x_goal_future = fabs(x_goal - xi) > t_goal_future * v_goal ?
+        xi + x_diff * t_goal_future : x_goal;
+    
+    simple_spring_damper_exact(x, v, x_goal_future, halflife, dt);
+    
+    xi = fabs(x_goal - xi) > dt * v_goal ? xi + x_diff * dt : x_goal; 
+}

@@ -4,16 +4,6 @@
 
 //--------------------------------------
 
-float halflife_to_lag(float halflife)
-{
-	return halflife / 0.69314718056f;
-}
-
-float lag_to_halflife(float lag)
-{
-	return lag * 0.69314718056f;
-}
-
 void simple_spring_damper_exact(
     vec2& x, 
     vec2& v, 
@@ -68,65 +58,6 @@ void velocity_spring_character_update(
     a = eydt*(a - j1*y*dt);
     vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
 }
-
-void cmc_velocity_spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& vi, 
-    vec2& a, 
-    vec2 v_goal, 
-    float halflife, 
-    float max_accel,
-    float dt)
-{
-    // First rotate towards target
-    float v_goal_squared_length = v_goal.length_squared();
-    if(v_goal_squared_length > FLT_EPSILON)
-    {
-        float vi_length = vi.length();
-        vi = v_goal / sqrtf(v_goal_squared_length);
-        vi *= vi_length;
-    }
-
-    #if 1
-    velocity_spring_character_update(x,v,vi,a,v_goal,halflife, max_accel, dt);
-    #else
-    vec2 tmpx = x;
-    velocity_spring_character_update(tmpx,v,vi,a,v_goal,halflife, max_accel, dt);
-
-    // Now ALSO interp towards desired speed
-    float desired_speed = v_goal.length();
-    float current_speed = (tmpx - x).length() / dt;
-    float new_speed = damper_exact(current_speed, desired_speed, halflife, dt);
-    float speed_diff = new_speed - current_speed;
-    if( fabs(speed_diff) > max_accel * dt)
-    {
-        new_speed = current_speed + (speed_diff > 0.0f ? 1.0f : -1.0f) * max_accel * dt;
-    }
-    v = new_speed * v.get_normalized();
-    x += v * dt;
-    #endif
-}
-
-void spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& a, 
-    vec2 v_goal, 
-    float halflife, 
-    float dt)
-{
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    vec2 j0 = v - v_goal;
-    vec2 j1 = a + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
-        (j1/(y*y)) + j0/y + v_goal * dt + x;
-    v = eydt*(j0 + j1*dt) + v_goal;
-    a = eydt*(a - j1*y*dt);
-}
-
 
 //--------------------------------------
 

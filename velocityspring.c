@@ -2,26 +2,7 @@
 
 //--------------------------------------
 
-void velocity_spring_damper_exact(
-    float& x,
-    float& v,
-    float& xi,
-    float x_goal,
-    float v_goal,
-    float halflife,
-    float dt,
-    float eps = 1e-5f)
-{
-    float x_diff = ((x_goal - xi) > 0.0f ? 1.0f : -1.0f) * v_goal;
-    
-    float t_goal_future = halflife_to_lag(halflife);
-    float x_goal_future = fabs(x_goal - xi) > t_goal_future * v_goal ?
-        xi + x_diff * t_goal_future : x_goal;
-    
-    simple_spring_damper_exact(x, v, x_goal_future, halflife, dt);
-    
-    xi = fabs(x_goal - xi) > dt * v_goal ? xi + x_diff * dt : x_goal; 
-}
+
 
 //--------------------------------------
 
@@ -96,6 +77,7 @@ int main(void)
         
         GuiSliderBar((Rectangle){ 100, 20, 120, 20 }, "halflife", TextFormat("%5.3f", halflife), &halflife, 0.0f, 1.0f);
         GuiSliderBar((Rectangle){ 100, 45, 120, 20 }, "goal velocity", TextFormat("%5.3f", goal_velocity), &goal_velocity, 0.0f, 500.0f);
+        GuiSliderBar((Rectangle){ 100, 65, 120, 20 }, "goal", TextFormat("%5.3f", g), &g, 0.0f, screenHeight);
         
         // Update Spring
         
