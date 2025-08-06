@@ -4,63 +4,6 @@
 
 //--------------------------------------
 
-void simple_spring_damper_exact(
-    vec2& x, 
-    vec2& v, 
-    const vec2& x_goal, 
-    float halflife, 
-    float dt)
-{
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    vec2 j0 = x - x_goal;
-    vec2 j1 = v + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(j0 + j1*dt) + x_goal;
-    v = eydt*(v - j1*y*dt);
-}
-
-void clamp_to_max_length(vec2& vector, float max)
-{
-    float length_squared = vector.length_squared();
-    if(length_squared > max * max)
-    {
-        vector /= sqrtf(length_squared);
-        vector *= max;
-    }
-}
-
-void velocity_spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& vi, 
-    vec2& a, 
-    vec2 v_goal, 
-    float halflife, 
-    float max_accel,
-    float dt)
-{
-    vec2 v_diff = v_goal - vi;
-    float v_diff_length = v_diff.length();
-    vec2 v_diff_dir = v_diff_length > 0.0001f ? v_diff / v_diff_length : vec2(0.0f);
-
-    float t_goal_future = halflife_to_lag(halflife);
-	vec2 v_goal_future = v_diff_length > t_goal_future * max_accel ? vi + (v_diff_dir * max_accel) * t_goal_future : v_goal;
-
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    vec2 j0 = v - v_goal_future;
-    vec2 j1 = a + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
-        (j1/(y*y)) + j0/y + v_goal_future * dt + x;
-    v = eydt*(j0 + j1*dt) + v_goal_future;
-    a = eydt*(a - j1*y*dt);
-    vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
-}
-
-//--------------------------------------
-
 enum
 {
     TRAJ_MAX = 32,
@@ -126,12 +69,12 @@ int main(void)
     vec2 turning_spring_a(0.0f, 0.0f);
 
     // speed spring vars
-    vec2 speed_spring_vi (0.0f, 0.0f);
-    vec2 speed_spring_a (0.0f, 0.0f);
+    vec2 velocity_spring_vi (0.0f, 0.0f);
+    vec2 velocity_spring_a (0.0f, 0.0f);
 
     vec2 goal_dir(0.0f, 0.0f);
 
-    vec2 traj_v_goal(0.0f, 0.0f);
+    vec2 velocity_goal(0.0f, 0.0f);
     
     for (int i = 0; i < TRAJ_MAX; i++)
     {
@@ -187,33 +130,32 @@ int main(void)
         vec2 input;
         get_controller_inputs(input);
        
-        traj_v_goal = max_speed * input;
+        velocity_goal = max_speed * input;
         if(is_walking)
         {
-            traj_v_goal *= walk_speed_mult;
+            velocity_goal *= walk_speed_mult;
         }
 
-        bool is_accel = (1.1f * traj_v_goal.length_squared()) > velocity.length_squared();
+        bool is_accel = (1.1f * velocity_goal.length_squared()) > velocity.length_squared();
 
         t += dt;
 
         float accel = is_accel ? max_accel : max_decel;
 
-        // Now speed spring (velocity)
-        float v_goal_squared_length = traj_v_goal.length_squared();
+        // speed spring (velocity)
+        float v_goal_squared_length = velocity_goal.length_squared();
 
         // rotate vi towards target
         
         if(v_goal_squared_length > FLT_EPSILON)
         {
-            float vi_length = speed_spring_vi.length();
-            speed_spring_vi = traj_v_goal / sqrtf(v_goal_squared_length);
-            speed_spring_vi *= vi_length;
+            float vi_length = velocity_spring_vi.length();
+            velocity_spring_vi = velocity_goal / sqrtf(v_goal_squared_length);
+            velocity_spring_vi *= vi_length;
         }
 
-        vec2 tmp_traj(0);
         vec2 prev_vel = velocity;
-        velocity_spring_character_update(tmp_traj, velocity, speed_spring_vi, speed_spring_a, traj_v_goal, halflife, accel, dt);
+        velocity_spring_damper_exact(velocity, velocity_spring_a, velocity_spring_vi, velocity_goal, accel, halflife, dt);
 
         // Clamp
         vec2 actual_accel = (velocity - prev_vel) / dt;
@@ -224,14 +166,14 @@ int main(void)
         // angular spring
         if(v_goal_squared_length > FLT_EPSILON)
         {
-            goal_dir = traj_v_goal.get_normalized();
+            goal_dir = velocity_goal.get_normalized();
         }
         else if(velocity.length_squared() > FLT_EPSILON)
         {
             goal_dir = velocity.get_normalized();
         }
         
-        spring_character_update(tmp_traj, velocity, turning_spring_a, goal_dir * velocity.length(), damping_to_halflife(friction), dt);
+        simple_spring_damper_exact(velocity, turning_spring_a, goal_dir * velocity.length(), damping_to_halflife(friction), dt);
         clamp_to_max_length(velocity, max_speed);
 
         // euler integrate :(
@@ -243,9 +185,9 @@ int main(void)
         traj_prev[0] = position;
         t_prev[0] = t;
         v_length_prev[0] = velocity.length();
-        vi_length_prev[0] = speed_spring_vi.length();
+        vi_length_prev[0] = velocity_spring_vi.length();
         is_accel_prev[0] = is_accel;
-        v_goal_prev[0] = traj_v_goal.length();
+        v_goal_prev[0] = velocity_goal.length();
 
         BeginDrawing();
         
