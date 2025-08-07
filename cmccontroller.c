@@ -159,7 +159,14 @@ int main(void)
 
         // Clamp
         vec2 actual_accel = (velocity - prev_vel) / dt;
-        clamp_to_max_length(actual_accel, accel);
+
+        float accel_clamp = accel;
+        if(halflife > 0.0f)
+        {
+            accel_clamp *= 1.2f; // add a small buffer to allow spring to catch up to target
+        }
+
+        clamp_to_max_length(actual_accel, accel_clamp);
         velocity = prev_vel + actual_accel * dt;
         clamp_to_max_length(velocity, max_speed);
 

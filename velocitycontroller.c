@@ -30,34 +30,6 @@ void clamp_to_max_length(vec2& vector, float max)
     }
 }
 
-void velocity_spring_character_update(
-    vec2& x, 
-    vec2& v, 
-    vec2& vi, 
-    vec2& a, 
-    vec2 v_goal, 
-    float halflife, 
-    float max_accel,
-    float dt)
-{
-    vec2 v_diff = v_goal - vi;
-    float v_diff_length = v_diff.length();
-    vec2 v_diff_dir = v_diff_length > 0.0001f ? v_diff / v_diff_length : vec2(0.0f);
-
-    float t_goal_future = halflife_to_lag(halflife);
-	vec2 v_goal_future = v_diff_length > t_goal_future * max_accel ? vi + (v_diff_dir * max_accel) * t_goal_future : v_goal;
-
-    float y = halflife_to_damping(halflife) / 2.0f;	
-    vec2 j0 = v - v_goal_future;
-    vec2 j1 = a + j0*y;
-    float eydt = fast_negexp(y*dt);
-
-    x = eydt*(((-j1)/(y*y)) + ((-j0 - j1*dt)/y)) + 
-        (j1/(y*y)) + j0/y + v_goal_future * dt + x;
-    v = eydt*(j0 + j1*dt) + v_goal_future;
-    a = eydt*(a - j1*y*dt);
-    vi = v_diff_length > dt * max_accel ? vi + v_diff_dir * max_accel * dt : v_goal;
-}
 
 //--------------------------------------
 
