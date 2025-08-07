@@ -180,7 +180,7 @@ int main(void)
         position += velocity * dt;
 
         // clamp to screen
-        position.clamp(vec2(0,0), vec2(screenWidth, screenHeight));
+        clamp_position(position, velocity, vec2(0), vec2(screenWidth, screenHeight));
         
         traj_prev[0] = position;
         t_prev[0] = t;

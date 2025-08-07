@@ -154,3 +154,28 @@ void velocity_spring_damper_exact(
     
     xi = x_diff_length > dt * max_v ? xi + x_diff_dir * max_v * dt : x_goal;
 }
+
+void clamp_position(vec2& position, vec2& velocity, const vec2& min, const vec2& max)
+{
+    if(position.x < min.x)
+    {
+        position.x = min.x;
+        velocity.x = ::max(0.0f, velocity.x);
+    }
+    else if(position.x > max.x)
+    {
+        position.x = max.x;
+        velocity.x = ::min(0.0f, velocity.x);
+    }
+
+    if(position.y < min.y)
+    {
+        position.y = min.y;
+        velocity.y = ::max(0.0f, velocity.y);
+    }
+    else if(position.y > max.y)
+    {
+        position.y = max.y;
+        velocity.y = ::min(0.0f, velocity.y);
+    }
+}
